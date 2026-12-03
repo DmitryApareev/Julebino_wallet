@@ -1,0 +1,11 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: julebino
+      POSTGRES_USER: julebino
+      POSTGRES_PASSWORD: local_development_only
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["postgres:/var/lib/postgresql"]
+volumes:
+  postgres:

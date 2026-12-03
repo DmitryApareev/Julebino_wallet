@@ -1,0 +1,310 @@
+openapi: 3.1.0
+info:
+  title: Карта Жулебино API
+  version: 0.1.0
+servers:
+  - url: /v1
+security:
+  - session: []
+paths:
+  /auth/code:
+    post:
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/Phone' }
+      responses:
+        '200': { $ref: '#/components/responses/CodeSent' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/verify:
+    post:
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/Code' }
+      responses:
+        '200': { $ref: '#/components/responses/SessionCreated' }
+        default: { $ref: '#/components/responses/Error' }
+  /staff/auth/code:
+    post:
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/Phone' }
+      responses:
+        '200': { $ref: '#/components/responses/CodeSent' }
+        default: { $ref: '#/components/responses/Error' }
+  /staff/auth/verify:
+    post:
+      security: []
+      requestBody: { $ref: '#/components/requestBodies/Code' }
+      responses:
+        '200': { $ref: '#/components/responses/SessionCreated' }
+        default: { $ref: '#/components/responses/Error' }
+  /session:
+    delete:
+      responses:
+        '204': { description: Сеанс отозван }
+        default: { $ref: '#/components/responses/Error' }
+  /wallet:
+    get:
+      responses:
+        '200':
+          description: Кошелёк пользователя
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profile, businesses, cards, favorites]
+                properties:
+                  profile: { $ref: '#/components/schemas/Profile' }
+                  businesses:
+                    type: array
+                    items: { $ref: '#/components/schemas/Business' }
+                  cards:
+                    type: array
+                    items: { $ref: '#/components/schemas/Card' }
+                  favorites:
+                    type: array
+                    items: { type: string, format: uuid }
+        default: { $ref: '#/components/responses/Error' }
+  /profile:
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, photo, notifications]
+              properties:
+                name: { type: string, maxLength: 100 }
+                photo: { type: string, maxLength: 500, pattern: '^(https://.+)?$' }
+                notifications: { type: boolean }
+      responses:
+        '204': { description: Профиль обновлён }
+        default: { $ref: '#/components/responses/Error' }
+  /cards/order:
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  uniqueItems: true
+                  items: { type: string, format: uuid }
+      responses:
+        '204': { description: Порядок сохранён }
+        default: { $ref: '#/components/responses/Error' }
+  /cards/{businessId}:
+    put:
+      parameters: [{ $ref: '#/components/parameters/BusinessId' }]
+      responses:
+        '204': { description: Карта добавлена }
+        default: { $ref: '#/components/responses/Error' }
+  /favorites/{businessId}:
+    put:
+      parameters: [{ $ref: '#/components/parameters/BusinessId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: boolean }
+      responses:
+        '204': { description: Избранное обновлено }
+        default: { $ref: '#/components/responses/Error' }
+  /operations:
+    get:
+      responses:
+        '200': { $ref: '#/components/responses/Operations' }
+        default: { $ref: '#/components/responses/Error' }
+  /cards/{cardId}/operations:
+    get:
+      parameters: [{ $ref: '#/components/parameters/CardId' }]
+      responses:
+        '200': { $ref: '#/components/responses/Operations' }
+        default: { $ref: '#/components/responses/Error' }
+  /cards/{cardId}/pass:
+    post:
+      parameters: [{ $ref: '#/components/parameters/CardId' }]
+      responses:
+        '200':
+          description: Код действует 90 секунд и расходуется при успешной операции
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expiresAt]
+                properties:
+                  token: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        default: { $ref: '#/components/responses/Error' }
+  /staff/businesses/{businessId}/transactions:
+    post:
+      description: Требуется рабочий сеанс сотрудника указанной организации.
+      parameters:
+        - { $ref: '#/components/parameters/BusinessId' }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{12,100}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [pass, action, purchaseKopecks]
+                  properties:
+                    pass: { type: string }
+                    action: { const: earn }
+                    purchaseKopecks: { type: integer, minimum: 1, maximum: 100000000 }
+                - type: object
+                  required: [pass, action, points]
+                  properties:
+                    pass: { type: string }
+                    action: { const: redeem }
+                    points: { type: integer, minimum: 1, maximum: 100000000 }
+      responses:
+        '200':
+          description: Подтверждённая операция. Повтор с тем же ключом возвращает тот же результат.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, amount]
+                properties:
+                  id: { type: string, format: uuid }
+                  amount: { type: integer }
+        default: { $ref: '#/components/responses/Error' }
+  /admin/audit:
+    get:
+      description: Требуется рабочий сеанс администратора платформы.
+      responses:
+        '200':
+          description: Последние 100 записей аудита
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    actor_id: { type: string, format: uuid }
+                    business_id: { type: string, format: uuid }
+                    transaction_id: { type: string, format: uuid }
+                    action: { enum: [earn, redeem] }
+                    created_at: { type: string, format: date-time }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    session: { type: http, scheme: bearer }
+  parameters:
+    BusinessId:
+      name: businessId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CardId:
+      name: cardId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  requestBodies:
+    Phone:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [phone]
+            properties:
+              phone: { $ref: '#/components/schemas/Phone' }
+    Code:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [phone, code]
+            properties:
+              phone: { $ref: '#/components/schemas/Phone' }
+              code: { type: string, pattern: '^[0-9]{6}$' }
+  responses:
+    CodeSent:
+      description: Код отправлен
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              retryAfter: { type: integer }
+    SessionCreated:
+      description: Сеанс открыт
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              token: { type: string }
+    Operations:
+      description: Последние 100 операций
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: object
+              properties:
+                amount: { type: integer }
+                date: { type: string, format: date-time }
+                label: { type: string }
+    Error:
+      description: Запрос отклонён
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string }
+  schemas:
+    Phone: { type: string, pattern: '^\+7[0-9]{10}$' }
+    Profile:
+      type: object
+      properties:
+        phone: { $ref: '#/components/schemas/Phone' }
+        name: { type: string }
+        photo: { type: string }
+        notifications: { type: boolean }
+    Business:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        mark: { type: string }
+        category: { type: integer, minimum: 0, maximum: 5 }
+        palette: { type: integer }
+        description: { type: string }
+        address: { type: string }
+        contact: { type: string }
+        hours: { type: string }
+        rate: { type: integer }
+        minimum: { type: integer }
+        expiresDays: { type: [integer, 'null'] }
+        cover: { type: [string, 'null'], format: uri }
+        photos:
+          type: array
+          items: { type: string, format: uri }
+    Card:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        businessId: { type: string, format: uuid }
+        balance: { type: integer, minimum: 0 }
+        nextExpiry: { type: [string, 'null'], format: date-time }
