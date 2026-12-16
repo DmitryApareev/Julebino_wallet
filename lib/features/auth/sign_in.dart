@@ -7,9 +7,9 @@ import '../../app/wallet_state.dart';
 import '../../core/design.dart';
 
 class SignInPage extends StatefulWidget {
-  const SignInPage(this.state, {super.key, this.openDemo});
+  const SignInPage(this.state, {super.key, this.openBusiness});
   final WalletState? state;
-  final VoidCallback? openDemo;
+  final VoidCallback? openBusiness;
   @override
   State<SignInPage> createState() => _SignInPageState();
 }
@@ -21,6 +21,7 @@ class _SignInPageState extends State<SignInPage> {
   DateTime? _retryAt;
   Timer? _timer;
   bool _busy = false;
+  String _channel = 'sms';
 
   @override
   void dispose() {
@@ -44,7 +45,7 @@ class _SignInPageState extends State<SignInPage> {
       }
       phone = '+7${digits.substring(1)}';
     } else if (!resend && !RegExp(r'^\d{6}$').hasMatch(input)) {
-      setState(() => _error = 'Введите 6 цифр из SMS.');
+      setState(() => _error = 'Введите шестизначный код.');
       return;
     }
     setState(() {
@@ -53,7 +54,10 @@ class _SignInPageState extends State<SignInPage> {
     });
     try {
       if (resend || _phone == null) {
-        final seconds = await state.repository.requestCode(phone);
+        final seconds = await state.repository.requestCode(
+          phone,
+          channel: _channel,
+        );
         if (!mounted) return;
         _input.clear();
         _timer?.cancel();
@@ -90,6 +94,26 @@ class _SignInPageState extends State<SignInPage> {
         ),
         const SizedBox(height: 24),
         if (widget.state != null) ...[
+          if (widget.state!.repository.demo)
+            const Surface(
+              child: Text('Деморежим. Введите тестовый номер и код 123456.'),
+            ),
+          if (_phone == null &&
+              !widget.state!.repository.demo &&
+              const bool.fromEnvironment('TELEGRAM_ENABLED'))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'sms', label: Text('SMS')),
+                  ButtonSegment(value: 'telegram', label: Text('Telegram')),
+                ],
+                selected: {_channel},
+                onSelectionChanged: _busy
+                    ? null
+                    : (values) => setState(() => _channel = values.single),
+              ),
+            ),
           TextField(
             controller: _input,
             enabled: !_busy,
@@ -109,7 +133,9 @@ class _SignInPageState extends State<SignInPage> {
                   ],
             onSubmitted: _busy ? null : (_) => _submit(),
             decoration: InputDecoration(
-              labelText: _phone == null ? 'Номер телефона' : 'Код из SMS',
+              labelText: _phone == null
+                  ? 'Номер телефона'
+                  : 'Код подтверждения',
               errorText: _error,
             ),
           ),
@@ -147,10 +173,10 @@ class _SignInPageState extends State<SignInPage> {
             ),
           ],
         ],
-        if (widget.openDemo != null)
+        if (widget.openBusiness != null)
           OutlinedButton(
-            onPressed: widget.openDemo,
-            child: const Text('Открыть деморежим'),
+            onPressed: widget.openBusiness,
+            child: const Text('Кабинет бизнеса'),
           ),
       ],
     ),

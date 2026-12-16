@@ -1,6 +1,26 @@
 import { digest, opaque } from './auth.mjs';
 import { one, requireCondition, rows, transaction } from './db.mjs';
 
+export async function verifyDiscount(pool, actor, business, pass) {
+  requireCondition(opaque(pass), 400, 'Некорректный QR-код.');
+  return transaction(pool, async db => {
+    const program = await one(db, `SELECT b.discount FROM businesses b
+      JOIN business_employees e ON e.business_id=b.id
+      WHERE b.id=$1 AND e.user_id=$2 AND b.published FOR SHARE OF b,e`, [business, actor]);
+    requireCondition(program, 403, 'Нет доступа к кассе.');
+    requireCondition(program.discount != null, 409, 'У организации нет постоянной скидки.');
+    const check = await one(db, `UPDATE card_passes q SET used_at=clock_timestamp()
+      FROM loyalty_cards c JOIN loyalty_programs p ON p.id=c.program_id, sessions s
+      WHERE q.digest=$1 AND q.card_id=c.id AND p.business_id=$2
+      AND s.digest=q.session_digest AND s.user_id=c.user_id AND s.scope='member'
+      AND q.used_at IS NULL AND q.expires_at>clock_timestamp() AND s.expires_at>clock_timestamp()
+      RETURNING q.card_id`, [digest(pass), business]);
+    requireCondition(check, 409, 'Код недействителен. Попросите обновить QR-код.');
+    return one(db, `INSERT INTO discount_checks(business_id,employee_id,card_id,discount)
+      VALUES ($1,$2,$3,$4) RETURNING id,discount`, [business,actor,check.card_id,program.discount]);
+  });
+}
+
 export async function applyBonus(pool, actor, business, key, input) {
   const { pass, action, purchaseKopecks, points } = input;
   requireCondition(opaque(pass) && typeof key === 'string' && /^[\w-]{12,100}$/.test(key),
@@ -24,11 +44,12 @@ export async function applyBonus(pool, actor, business, key, input) {
     requireCondition(businessRecord.published, 403, 'Программа организации недоступна.');
     // Use the same card → pass lock order as QR issuance.
     const passHash = digest(pass);
-    const card = await one(db, `SELECT c.id,c.user_id,p.rate,p.minimum,p.expires_days
+    const card = await one(db, `SELECT c.id,c.user_id,b.discount,p.rate,p.minimum,p.expires_days
       FROM card_passes q JOIN loyalty_cards c ON c.id=q.card_id
-      JOIN loyalty_programs p ON p.id=c.program_id
+      JOIN loyalty_programs p ON p.id=c.program_id JOIN businesses b ON b.id=p.business_id
       WHERE q.digest=$1 AND p.business_id=$2 FOR UPDATE OF c`, [passHash, business]);
     requireCondition(card, 409, 'Код недействителен для этой программы.');
+    requireCondition(card.discount == null, 409, 'По этой карте действует постоянная скидка.');
     const used = await one(db, `UPDATE card_passes q SET used_at=clock_timestamp()
       FROM sessions s WHERE q.digest=$1 AND q.session_digest=s.digest
       AND s.expires_at > clock_timestamp() AND q.used_at IS NULL AND q.expires_at>clock_timestamp()

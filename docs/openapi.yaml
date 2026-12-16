@@ -7,6 +7,36 @@ servers:
 security:
   - session: []
 paths:
+  /account:
+    delete:
+      description: Удаление профиля в первые 10 минут сеанса с сохранением обезличенной истории операций
+      responses:
+        '204': { description: Профиль удалён, сеансы закрыты }
+        default: { $ref: '#/components/responses/Error' }
+  /staff/businesses/{businessId}/discount-checks:
+    post:
+      parameters: [{ $ref: '#/components/parameters/BusinessId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pass]
+              properties:
+                pass: { type: string, minLength: 43, maxLength: 43 }
+      responses:
+        '200':
+          description: Код погашен, процент подтверждён
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, discount]
+                properties:
+                  id: { type: string, format: uuid }
+                  discount: { type: integer, minimum: 1, maximum: 100 }
+        default: { $ref: '#/components/responses/Error' }
   /auth/code:
     post:
       security: []
@@ -95,11 +125,58 @@ paths:
       responses:
         '204': { description: Порядок сохранён }
         default: { $ref: '#/components/responses/Error' }
-  /cards/{businessId}:
+  /admin/users/{userId}/cards:
+    put:
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [businessId]
+              properties:
+                businessId: { type: string, format: uuid }
+      responses:
+        '204': { description: Карта назначена администратором }
+        default: { $ref: '#/components/responses/Error' }
+  /staff/businesses:
+    get:
+      responses:
+        '200':
+          description: Организации сотрудника, staffRole определяет доступ к редактору
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Business' }
+        default: { $ref: '#/components/responses/Error' }
+  /staff/businesses/{businessId}:
     put:
       parameters: [{ $ref: '#/components/parameters/BusinessId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, description, address, contact, hours, cover, discount, latitude, longitude]
+              properties:
+                name: { type: string }
+                description: { type: string }
+                address: { type: string }
+                contact: { type: string }
+                hours: { type: string }
+                cover: { type: [string, 'null'], format: uri }
+                discount: { type: [integer, 'null'], minimum: 1, maximum: 100 }
+                latitude: { type: [number, 'null'], minimum: -90, maximum: 90 }
+                longitude: { type: [number, 'null'], minimum: -180, maximum: 180 }
       responses:
-        '204': { description: Карта добавлена }
+        '204': { description: Данные организации обновлены }
         default: { $ref: '#/components/responses/Error' }
   /favorites/{businessId}:
     put:
@@ -225,6 +302,7 @@ components:
             required: [phone]
             properties:
               phone: { $ref: '#/components/schemas/Phone' }
+              channel: { type: string, enum: [sms, telegram], default: sms }
     Code:
       required: true
       content:
@@ -296,6 +374,9 @@ components:
         hours: { type: string }
         rate: { type: integer }
         minimum: { type: integer }
+        discount: { type: [integer, 'null'], minimum: 1, maximum: 100 }
+        latitude: { type: [number, 'null'] }
+        longitude: { type: [number, 'null'] }
         expiresDays: { type: [integer, 'null'] }
         cover: { type: [string, 'null'], format: uri }
         photos:

@@ -8,10 +8,11 @@ try {
   await transaction(pool, async (db) => {
     await db.query('SELECT pg_advisory_xact_lock(914562301)');
     await db.query('CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY)');
-    const version = '001_initial';
-    if (await one(db, 'SELECT version FROM schema_migrations WHERE version=$1', [version])) return;
-    await db.query(await readFile(new URL('../migrations/001_initial.sql', import.meta.url), 'utf8'));
-    await db.query('INSERT INTO schema_migrations VALUES ($1)', [version]);
+    for (const version of ['001_initial', '002_discount_catalog', '003_checkout']) {
+      if (await one(db, 'SELECT version FROM schema_migrations WHERE version=$1', [version])) continue;
+      await db.query(await readFile(new URL('../migrations/' + version + '.sql', import.meta.url), 'utf8'));
+      await db.query('INSERT INTO schema_migrations VALUES ($1)', [version]);
+    }
   });
 } finally {
   await pool.end();

@@ -1,7 +1,8 @@
+import { editBusiness, editableBusinesses } from './business.mjs';
 import { createServer } from 'node:http';
 import { isIP } from 'node:net';
 import { auth } from './auth.mjs';
-import { applyBonus } from './bonuses.mjs';
+import { applyBonus, verifyDiscount } from './bonuses.mjs';
 import { ApiError, requireCondition } from './db.mjs';
 import { uuid, wallet } from './wallet.mjs';
 
@@ -57,10 +58,11 @@ export function createApi(pool, options) {
       typeof forwarded === 'string' && isIP(forwarded) ? forwarded : peer;
   }
   const routes = [
-    ['GET', /^\/health$/, null, async () => { await pool.query('SELECT 1'); return { status: 'ok' }; }],
+    ['GET', /^\/health$/, null, async () => { await pool.query('SELECT id FROM discount_checks LIMIT 0'); return { status: 'ok' }; }],
     ['POST', /^\/v1\/(staff\/)?auth\/code$/, null, async ({ req, match }) => {
       rate.use('code:' + ip(req), 8);
-      return authService.requestCode((await body(req)).phone, match[1] ? 'staff' : 'member');
+      const { phone, channel } = await body(req);
+      return authService.requestCode(phone, match[1] ? 'staff' : 'member', channel);
     }],
     ['POST', /^\/v1\/(staff\/)?auth\/verify$/, null, async ({ req, match }) => {
       rate.use('verify:' + ip(req), 30);
@@ -70,11 +72,22 @@ export function createApi(pool, options) {
     ['DELETE', /^\/v1\/session$/, 'any', async ({ actor }) => {
       await pool.query('DELETE FROM sessions WHERE digest=$1', [actor.hash]);
     }],
+    ['DELETE', /^\/v1\/account$/, 'member', ({actor}) => walletService.removeAccount(actor.user_id,actor.hash)],
     ['GET', /^\/v1\/wallet$/, 'member', ({ actor }) => walletService.snapshot(actor.user_id)],
     ['PUT', /^\/v1\/profile$/, 'member', async ({ req, actor }) => walletService.profile(actor.user_id, await body(req))],
     ['PUT', /^\/v1\/cards\/order$/, 'member', async ({ req, actor }) =>
       walletService.reorder(actor.user_id, (await body(req)).ids)],
-    ['PUT', /^\/v1\/cards\/([^/]+)$/, 'member', ({ actor, id }) => walletService.add(actor.user_id, id())],
+    ['PUT', /^\/v1\/admin\/users\/([^/]+)\/cards$/, 'admin', async ({ req, actor, id }) => {
+      requireCondition(actor.role === 'admin', 403, 'Требуются права администратора.');
+      const { businessId } = await body(req);
+      requireCondition(uuid(businessId), 400, 'Некорректный идентификатор организации.');
+      const user = await pool.query('SELECT id FROM users WHERE id=$1', [id()]);
+      requireCondition(user.rows.length, 404, 'Пользователь не найден.');
+      return walletService.add(id(), businessId);
+    }],
+    ['GET', /^\/v1\/staff\/businesses$/, 'staff', ({ actor }) => editableBusinesses(pool, actor.user_id)],
+    ['PUT', /^\/v1\/staff\/businesses\/([^/]+)$/, 'staff', async ({ req, actor, id }) =>
+      editBusiness(pool, actor.user_id, id(), await body(req))],
     ['PUT', /^\/v1\/favorites\/([^/]+)$/, 'member', async ({ req, actor, id }) =>
       walletService.favorite(actor.user_id, id(), (await body(req)).value)],
     ['GET', /^\/v1\/operations$/, 'member', ({ actor }) => walletService.operations(actor.user_id, null)],
@@ -86,6 +99,10 @@ export function createApi(pool, options) {
     }],
     ['POST', /^\/v1\/staff\/businesses\/([^/]+)\/transactions$/, 'staff', async ({ req, actor, id }) =>
       applyBonus(pool, actor.user_id, id(), req.headers['idempotency-key'], await body(req))],
+    ['POST', /^\/v1\/staff\/businesses\/([^/]+)\/discount-checks$/, 'staff', async ({ req, actor, id }) => {
+      rate.use('checkout:' + actor.user_id, 60);
+      return verifyDiscount(pool, actor.user_id, id(), (await body(req)).pass);
+    }],
     ['GET', /^\/v1\/admin\/audit$/, 'admin', async ({ actor }) => {
       requireCondition(actor.role === 'admin', 403, 'Требуются права администратора.');
       return (await pool.query(`SELECT id,actor_id,business_id,transaction_id,action,created_at

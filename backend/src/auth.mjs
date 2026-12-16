@@ -7,13 +7,16 @@ export const opaque = (value) => typeof value === 'string' && /^[\w-]{43}$/.test
 const checkPhone = (phone) => requireCondition(typeof phone === 'string' && /^\+7\d{10}$/.test(phone),
   400, 'Укажите российский номер в формате +7XXXXXXXXXX.');
 
-export function auth(pool, { secret, sms }) {
+export function auth(pool, { secret, sms, telegram }) {
   function otpDigest(phone, code, scope) {
     return createHmac('sha256', secret).update(JSON.stringify([phone, code, scope])).digest('hex');
   }
 
   return {
-    async requestCode(phone, scope) {
+    async requestCode(phone, scope, channel = 'sms') {
+      requireCondition(['sms', 'telegram'].includes(channel), 400, 'Выберите способ получения кода.');
+      const deliver = channel === 'telegram' ? telegram : sms;
+      requireCondition(deliver, 503, 'Этот способ получения кода пока недоступен.');
       checkPhone(phone);
       if (scope === 'staff') {
         const employee = await one(pool, `
@@ -34,10 +37,10 @@ export function auth(pool, { secret, sms }) {
         RETURNING phone`, [phone, hash]);
       requireCondition(reserved, 429, 'Слишком много запросов. Попробуйте позже.');
       try {
-        await sms(phone, code);
+        await deliver(phone, code);
       } catch {
         await pool.query('UPDATE otp SET consumed=true WHERE phone=$1 AND digest=$2', [phone, hash]);
-        requireCondition(false, 503, 'Не удалось отправить SMS. Попробуйте через минуту.');
+        requireCondition(false, 503, 'Не удалось отправить код. Попробуйте через минуту.');
       }
       return { retryAfter: 60 };
     },

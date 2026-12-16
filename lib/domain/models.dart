@@ -22,13 +22,19 @@ class Business {
     this.hours,
     this.rate,
     this.minimum, {
+    this.staffRole,
+    this.discount,
+    this.latitude,
+    this.longitude,
     this.expiresDays,
     this.cover,
     this.photos = const [],
   });
   final String id, name, mark, description, address, contact, hours;
   final int category, palette, rate, minimum;
-  final int? expiresDays;
+  final String? staffRole;
+  final int? expiresDays, discount;
+  final double? latitude, longitude;
   final String? cover;
   final List<String> photos;
 
@@ -44,14 +50,22 @@ class Business {
     j['hours'],
     j['rate'],
     j['minimum'],
+    staffRole: j['staffRole'],
+    discount: j['discount'],
+    latitude: (j['latitude'] as num?)?.toDouble(),
+    longitude: (j['longitude'] as num?)?.toDouble(),
     expiresDays: j['expiresDays'],
     cover: j['cover'],
     photos: List<String>.from(j['photos'] ?? []),
   );
 
-  String get terms =>
-      '$rate% от суммы покупки. Списание от $minimum баллов, '
-      '1 балл = 1 ₽.${expiresDays == null ? '' : ' Баллы действуют $expiresDays дней.'}';
+  int get benefitRate => discount ?? rate;
+  String get benefit =>
+      discount == null ? '$rate% баллами' : 'Скидка $discount%';
+  String get terms => discount == null
+      ? '$rate% от суммы покупки. Списание от $minimum баллов, '
+            '1 балл = 1 ₽.${expiresDays == null ? '' : ' Баллы действуют $expiresDays дней.'}'
+      : 'Постоянная скидка при предъявлении карты.';
 }
 
 class LoyaltyCard {

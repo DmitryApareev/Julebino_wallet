@@ -4,20 +4,24 @@
 
 | Метод и путь | Доступ | Тело или результат |
 |---|---|---|
-| POST /auth/code | Без сеанса | `phone` в формате +7XXXXXXXXXX → `retryAfter` |
+| POST /auth/code | Без сеанса | `phone` в формате +7XXXXXXXXXX, `channel` (sms или telegram) → `retryAfter` |
 | POST /auth/verify | Без сеанса | `phone`, `code` → `token` |
 | POST /staff/auth/code | Назначенные сотрудники, владельцы и администраторы | Как /auth/code |
 | POST /staff/auth/verify | Назначенные сотрудники, владельцы и администраторы | Рабочий `token` |
 | DELETE /session | Любой сеанс | Отзыв сеанса и его QR |
 | GET /wallet | Пользователь | `profile`, `businesses`, `cards`, `favorites` |
 | PUT /profile | Пользователь | `name`, `photo` (HTTPS или пустая строка), `notifications` |
-| PUT /cards/{businessId} | Пользователь | Добавление карты |
+| PUT /admin/users/{userId}/cards | Администратор, рабочий сеанс | Назначение карты по `businessId` |
 | PUT /cards/order | Пользователь | `ids` в желаемом порядке |
 | PUT /favorites/{businessId} | Пользователь | `value` (boolean) |
 | GET /operations | Пользователь | Последние 100 операций |
 | GET /cards/{cardId}/operations | Владелец карты | Последние 100 операций по карте |
 | POST /cards/{cardId}/pass | Владелец карты | `token`, `expiresAt` |
 | POST /staff/businesses/{businessId}/transactions | Сотрудник или владелец этой организации | `pass`, `action` и сумма |
+| GET /staff/businesses | Сотрудник или владелец | Организации с полем staffRole |
+| POST /staff/businesses/{businessId}/discount-checks | Сотрудник или владелец | Передать pass, получить id и discount. После успеха код расходуется |
+| DELETE /account | Пользователь | Первые 10 минут после входа. Для владельца или администратора требуется передача прав |
+| PUT /staff/businesses/{businessId} | Владелец организации | Название, описание, адрес, контакты, график, HTTPS-фото, скидка, координаты |
 | GET /admin/audit | Администратор, рабочий сеанс | Последние 100 записей аудита |
 
 Кассовый клиент передаёт `purchaseKopecks` при `action: earn` или `points` при `action: redeem`. Оба поля принимают целые положительные значения, максимальное — 100 000 000. Сервер округляет начисление вниз. При списании целый балл эквивалентен одному рублю.

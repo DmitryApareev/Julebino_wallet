@@ -3,11 +3,12 @@ import 'models.dart';
 abstract class WalletRepository {
   bool get demo;
   Future<bool> restore();
-  Future<int> requestCode(String phone);
+  Future<int> requestCode(String phone, {String channel = 'sms'});
   Future<void> signIn(String phone, String code);
+  Future<void> deleteAccount();
   Future<void> signOut();
   Future<WalletSnapshot> snapshot();
-  Future<void> addCard(String id);
+
   Future<void> orderCards(List<String> ids);
   Future<void> favorite(String id, bool value);
   Future<void> saveProfile(Profile profile);

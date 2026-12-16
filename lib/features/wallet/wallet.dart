@@ -17,185 +17,104 @@ double _cardTextAllowance(BuildContext context) =>
     (MediaQuery.textScalerOf(context).scale(34) - 34).clamp(0, 80) * 1.6;
 
 class WalletPage extends StatefulWidget {
-  const WalletPage(this.state, this.openCatalog, {super.key});
+  const WalletPage(this.state, {super.key});
   final WalletState state;
-  final VoidCallback openCatalog;
+
   @override
   State<WalletPage> createState() => _WalletPageState();
 }
 
 class _WalletPageState extends State<WalletPage> {
-  final _pages = PageController(viewportFraction: .9, keepPage: false);
-  int _active = 0;
-  @override
-  void dispose() {
-    _pages.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
     final data = state.data!;
-    final businesses = {
-      for (final business in data.businesses) business.id: business,
-    };
+    final businesses = {for (final item in data.businesses) item.id: item};
     final cards = data.cards;
-    final name = data.profile.name.trim().split(RegExp(r'\s+')).first;
+    final step = 78 + _cardTextAllowance(context) / 2;
+    final height = 205 + _cardTextAllowance(context);
     return RefreshIndicator.adaptive(
       onRefresh: () => runAction(context, state.refresh),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 9, bottom: 24),
+        padding: const EdgeInsets.all(Ink.inset),
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Ink.inset),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Flexible(child: Wordmark()),
-                if (cards.isNotEmpty)
-                  IconButton.filledTonal(
-                    onPressed: widget.openCatalog,
-                    tooltip: 'Добавить карту',
-                    icon: const Icon(Icons.add),
-                  ),
-              ],
-            ),
+          const SizedBox(height: 16),
+          Text(
+            data.profile.name.trim().isEmpty
+                ? 'Добро пожаловать'
+                : 'Привет, ${data.profile.name.trim()}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
           ),
-          const SizedBox(height: 25),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Ink.inset),
-            child: Heading(
-              name.isEmpty ? 'Здравствуйте!' : 'Привет, $name!',
-              subtitle: 'Ваши карты лояльности в одном месте',
-            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Expanded(child: Heading('Мои карты')),
+              if (cards.length > 1)
+                IconButton(
+                  tooltip: 'Изменить порядок карт',
+                  onPressed: state.saving
+                      ? null
+                      : () => _reorder(context, cards, businesses),
+                  icon: const Icon(Icons.swap_vert),
+                ),
+            ],
           ),
-          const SizedBox(height: 24),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Ink.inset),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+          const SizedBox(height: 22),
+          if (cards.isEmpty)
+            const Surface(
+              child: Text('Назначенные администратором карты появятся здесь.'),
+            )
+          else
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: SizedBox(
+                  height: height + (cards.length - 1) * step,
+                  child: Stack(
+                    clipBehavior: Clip.none,
                     children: [
-                      const Text(
-                        'Мои карты',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 21,
+                      for (final (index, card) in cards.indexed)
+                        Positioned(
+                          top: index * step,
+                          left: 0,
+                          right: 0,
+                          height: height,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              Navigator.of(context).push(
+                                CupertinoPageRoute<void>(
+                                  builder: (_) => CardPage(
+                                    state,
+                                    card,
+                                    businesses[card.businessId]!,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: Hero(
+                              tag: card.id,
+                              child: DigitalCard(
+                                businesses[card.businessId]!,
+                                card,
+                                stacked: index < cards.length - 1,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                      Text(
-                        '${cards.length}',
-                        style: const TextStyle(color: Ink.quiet),
-                      ),
                     ],
                   ),
                 ),
-                if (cards.length > 1)
-                  IconButton(
-                    onPressed: state.saving
-                        ? null
-                        : () => _reorder(context, cards, businesses),
-                    tooltip: 'Изменить порядок карт',
-                    icon: const Icon(Icons.swap_vert),
-                  ),
-              ],
-            ),
-          ),
-          if (cards.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(Ink.inset),
-              child: Surface(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('У вас пока нет карт'),
-                    const SizedBox(height: 8),
-                    FilledButton(
-                      onPressed: widget.openCatalog,
-                      child: const Text('Открыть каталог'),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else ...[
-            const SizedBox(height: 5),
-            LayoutBuilder(
-              builder: (context, constraints) => SizedBox(
-                height:
-                    (constraints.maxWidth * .53).clamp(200.0, 300.0) +
-                    _cardTextAllowance(context),
-                child: PageView.builder(
-                  controller: _pages,
-                  itemCount: cards.length,
-                  onPageChanged: (index) => setState(() => _active = index),
-                  itemBuilder: (context, index) {
-                    final card = cards[index];
-                    final business = businesses[card.businessId]!;
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 2, 8, 12),
-                      child: GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          Navigator.of(context).push(
-                            CupertinoPageRoute<void>(
-                              builder: (_) => CardPage(state, card, business),
-                            ),
-                          );
-                        },
-                        child: Hero(
-                          tag: card.id,
-                          child: DigitalCard(business, card),
-                        ),
-                      ),
-                    );
-                  },
-                ),
               ),
             ),
-            if (cards.length > 8)
-              Center(child: Text('${_active + 1} / ${cards.length}'))
-            else if (cards.length > 1)
-              Wrap(
-                alignment: WrapAlignment.center,
-                children: [
-                  for (var i = 0; i < cards.length; i++)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      margin: const EdgeInsets.all(3),
-                      width: _active == i ? 17 : 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: _active == i ? Ink.green : Ink.line,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                ],
-              ),
+          if (state.repository.demo) ...[
+            const SizedBox(height: 24),
+            const Surface(child: Text('Деморежим · тестовые карты')),
           ],
-          if (state.repository.demo)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(Ink.inset, 22, Ink.inset, 0),
-              child: Surface(
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline, color: Ink.green, size: 20),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Деморежим · тестовые балансы',
-                        style: TextStyle(color: Ink.quiet),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -254,7 +173,13 @@ class _WalletPageState extends State<WalletPage> {
 }
 
 class DigitalCard extends StatelessWidget {
-  const DigitalCard(this.business, this.card, {super.key});
+  const DigitalCard(
+    this.business,
+    this.card, {
+    super.key,
+    this.stacked = false,
+  });
+  final bool stacked;
   final Business business;
   final LoyaltyCard card;
   @override
@@ -283,25 +208,63 @@ class DigitalCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                const Icon(Icons.arrow_outward, color: Colors.white, size: 17),
+                if (stacked)
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black45,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 4,
+                            horizontal: 9,
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              business.discount == null
+                                  ? '${points(card.balance)} бал.'
+                                  : '${business.discount}%',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  const Icon(Icons.qr_code_2, color: Colors.white, size: 23),
               ],
             ),
-            const Spacer(),
-            const Text(
-              'Бонусный баланс',
-              style: TextStyle(color: Colors.white70, fontSize: 13),
-            ),
-            Text(
-              '${points(card.balance)} бал.',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
-                fontSize: 34,
-                height: 1.16,
+            if (!stacked) ...[
+              const Spacer(),
+              Text(
+                business.discount == null
+                    ? 'Бонусный баланс'
+                    : 'Постоянная скидка',
+                style: TextStyle(color: Colors.white70, fontSize: 13),
               ),
-            ),
+              Text(
+                business.discount == null
+                    ? '${points(card.balance)} бал.'
+                    : '${business.discount}%',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 34,
+                  height: 1.16,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -329,18 +292,25 @@ class _CardPageState extends State<CardPage> {
 
   @override
   Widget build(BuildContext context) {
-    final CardPage(:state, :business, :initial) = widget;
-    return Scaffold(
-      appBar: AppBar(title: Text(business.name)),
-      body: ListenableBuilder(
-        listenable: state,
-        builder: (context, _) {
-          final card =
-              state.data?.cards
-                  .where((card) => card.id == initial.id)
-                  .firstOrNull ??
-              initial;
-          return RefreshIndicator.adaptive(
+    final state = widget.state;
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) {
+        final card = state.data?.cards
+            .where((item) => item.id == widget.initial.id)
+            .firstOrNull;
+        final business = state.data?.businesses
+            .where((item) => item.id == widget.initial.businessId)
+            .firstOrNull;
+        if (card == null || business == null || !state.signedIn) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const Center(child: Text('Карта недоступна')),
+          );
+        }
+        return Scaffold(
+          appBar: AppBar(title: Text(business.name)),
+          body: RefreshIndicator.adaptive(
             onRefresh: () => _refresh(context),
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -392,22 +362,24 @@ class _CardPageState extends State<CardPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
-                Text(
-                  'История операций',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 10),
-                OperationList(
-                  state.repository,
-                  cardId: card.id,
-                  key: ValueKey(_historyRevision),
-                ),
+                if (business.discount == null) ...[
+                  const SizedBox(height: 24),
+                  Text(
+                    'История операций',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 10),
+                  OperationList(
+                    state.repository,
+                    cardId: card.id,
+                    key: ValueKey(_historyRevision),
+                  ),
+                ],
               ],
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -508,7 +480,7 @@ class _PresentPassState extends State<_PresentPass> {
             if (remaining <= 0) {
               return AppError('Срок действия кода истёк.', _refresh);
             }
-            return Padding(
+            return SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,

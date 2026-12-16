@@ -8,7 +8,7 @@ import '../domain/models.dart';
 import '../domain/repository.dart';
 
 class ApiRepository implements WalletRepository {
-  ApiRepository(this.origin) {
+  ApiRepository(this.origin, {this.staff = false}) {
     if (origin.scheme != 'https' &&
         !(origin.scheme == 'http' &&
             ['localhost', '127.0.0.1'].contains(origin.host))) {
@@ -16,14 +16,19 @@ class ApiRepository implements WalletRepository {
     }
   }
   final Uri origin;
+  final bool staff;
   final _client = http.Client();
   final _storage = const FlutterSecureStorage();
-  static const _sessionKey = 'julebino.session';
+  String get _sessionKey => staff
+      ? 'julebino.staff.${origin.origin}'
+      : 'julebino.member.${origin.origin}';
+  String get _authPath => staff ? 'staff/auth' : 'auth';
   String? _token;
 
   Future<dynamic> _request(String method, String path, [Json? body]) async {
     try {
       final request = http.Request(method, origin.resolve('/v1/$path'));
+      request.followRedirects = false;
       request.headers['Accept'] = 'application/json';
       if (_token != null) request.headers['Authorization'] = 'Bearer $_token';
       if (body != null) {
@@ -33,6 +38,9 @@ class ApiRepository implements WalletRepository {
       final response = await (() async => http.Response.fromStream(
         await _client.send(request),
       ))().timeout(const Duration(seconds: 12));
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        throw const WalletException('Проверьте адрес сервера.');
+      }
       if (response.statusCode == 204) return null;
       final data = jsonDecode(utf8.decode(response.bodyBytes));
       if (response.statusCode >= 400) {
@@ -60,11 +68,14 @@ class ApiRepository implements WalletRepository {
   }
 
   @override
-  Future<int> requestCode(String phone) async =>
-      (await _request('POST', 'auth/code', {'phone': phone}))['retryAfter'];
+  Future<int> requestCode(String phone, {String channel = 'sms'}) async =>
+      (await _request('POST', '$_authPath/code', {
+        'phone': phone,
+        'channel': channel,
+      }))['retryAfter'];
   @override
   Future<void> signIn(String phone, String code) async {
-    final data = await _request('POST', 'auth/verify', {
+    final data = await _request('POST', '$_authPath/verify', {
       'phone': phone,
       'code': code,
     });
@@ -73,18 +84,39 @@ class ApiRepository implements WalletRepository {
   }
 
   @override
+  Future<void> deleteAccount() async {
+    await _request('DELETE', 'account');
+    _token = null;
+    await _storage.delete(key: _sessionKey);
+  }
+
+  @override
   Future<void> signOut() async {
+    final revoke = _revokeSession();
+    _token = null;
+    await _storage.delete(key: _sessionKey);
+    await revoke;
+  }
+
+  Future<void> _revokeSession() async {
     try {
       if (_token != null) await _request('DELETE', 'session');
-    } on WalletException catch (e) {
-      if (e.status != 401) rethrow;
+    } on WalletException {
+      // Local logout remains available during outages.
     }
-    await _storage.delete(key: _sessionKey);
-    _token = null;
   }
 
   @override
   Future<WalletSnapshot> snapshot() async {
+    if (staff) {
+      final businesses = await _request('GET', 'staff/businesses') as List;
+      return WalletSnapshot(
+        const Profile(name: '', phone: ''),
+        businesses.map((j) => Business.fromJson(j)).toList(),
+        [],
+        {},
+      );
+    }
     final data = await _request('GET', 'wallet');
     return WalletSnapshot(
       Profile.fromJson(data['profile']),
@@ -94,8 +126,14 @@ class ApiRepository implements WalletRepository {
     );
   }
 
-  @override
-  Future<void> addCard(String id) async => _request('PUT', 'cards/$id');
+  Future<int> checkDiscount(String id, String pass) async => (await _request(
+    'POST',
+    'staff/businesses/$id/discount-checks',
+    {'pass': pass},
+  ))['discount'];
+
+  Future<void> editBusiness(String id, Json fields) async =>
+      _request('PUT', 'staff/businesses/$id', fields);
   @override
   Future<void> orderCards(List<String> ids) async =>
       _request('PUT', 'cards/order', {'ids': ids});

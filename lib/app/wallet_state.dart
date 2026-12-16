@@ -11,6 +11,20 @@ class WalletState extends ChangeNotifier {
   bool loading = true;
   bool saving = false;
   String? error;
+  bool _disposed = false;
+  int _revision = 0;
+  bool _refreshing = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
 
   Future<void> initialize() async {
     loading = true;
@@ -28,20 +42,24 @@ class WalletState extends ChangeNotifier {
   }
 
   Future<void> _load() async {
+    final revision = ++_revision;
     try {
-      data = await repository.snapshot();
+      final result = await repository.snapshot();
+      if (revision == _revision && signedIn) data = result;
     } on WalletException catch (e) {
       if (e.status != 401) rethrow;
-      await repository.signOut();
-      signedIn = false;
-      data = null;
+      if (revision != _revision || !signedIn) return;
+      await signOut();
     }
   }
 
   Future<void> refresh() async {
+    if (!signedIn || _refreshing || saving) return;
+    _refreshing = true;
     try {
       await _load();
     } finally {
+      _refreshing = false;
       notifyListeners();
     }
   }
@@ -53,10 +71,11 @@ class WalletState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
-    await repository.signOut();
+    _revision++;
     signedIn = false;
     data = null;
     notifyListeners();
+    await repository.signOut();
   }
 
   Future<void> update(Future<void> Function() action) async {

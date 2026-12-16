@@ -36,11 +36,14 @@ class _CatalogPageState extends State<CatalogPage> {
                     .contains(query),
           )
           .toList();
-      if (_alphabetical) {
-        items.sort((a, b) => a.name.compareTo(b.name));
-      } else {
-        items.sort((a, b) => b.rate.compareTo(a.rate));
-      }
+      items.sort((a, b) {
+        final aFavorite = data.favorites.contains(a.id);
+        final bFavorite = data.favorites.contains(b.id);
+        if (aFavorite != bFavorite) return aFavorite ? -1 : 1;
+        return _alphabetical
+            ? a.name.compareTo(b.name)
+            : b.benefitRate.compareTo(a.benefitRate);
+      });
       return RefreshIndicator.adaptive(
         onRefresh: () => runAction(context, widget.state.refresh),
         child: ListView(
@@ -91,7 +94,7 @@ class _CatalogPageState extends State<CatalogPage> {
                 onPressed: () => setState(() => _alphabetical = !_alphabetical),
                 icon: const Icon(Icons.sort),
                 label: Text(
-                  _alphabetical ? 'По названию' : 'По проценту начисления',
+                  _alphabetical ? 'По названию' : 'По размеру выгоды',
                 ),
               ),
             ),
@@ -134,13 +137,9 @@ class _BusinessTile extends StatelessWidget {
         business.name,
         style: const TextStyle(fontWeight: FontWeight.w800),
       ),
-      subtitle: Text(
-        '${categories[business.category]} · ${business.rate}% баллами',
-      ),
+      subtitle: Text('${categories[business.category]} · ${business.benefit}'),
       onTap: () => Navigator.of(context).push(
-        CupertinoPageRoute<void>(
-          builder: (_) => _BusinessPage(business, state),
-        ),
+        CupertinoPageRoute<void>(builder: (_) => BusinessPage(business, state)),
       ),
       trailing: _FavoriteButton(state, business, favorite),
     ),
@@ -170,8 +169,8 @@ class _FavoriteButton extends StatelessWidget {
   );
 }
 
-class _BusinessPage extends StatelessWidget {
-  const _BusinessPage(this.business, this.state);
+class BusinessPage extends StatelessWidget {
+  const BusinessPage(this.business, this.state, {super.key});
   final Business business;
   final WalletState state;
   @override
@@ -180,6 +179,11 @@ class _BusinessPage extends StatelessWidget {
     builder: (context, _) {
       final data = state.data;
       if (data == null) return const Scaffold();
+      final business =
+          data.businesses
+              .where((item) => item.id == this.business.id)
+              .firstOrNull ??
+          this.business;
       final added = data.cards.any((card) => card.businessId == business.id);
       return Scaffold(
         appBar: AppBar(
@@ -237,7 +241,7 @@ class _BusinessPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${business.rate}% баллами',
+                    business.benefit,
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 7),
@@ -259,20 +263,7 @@ class _BusinessPage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            if (added)
-              const Surface(child: Text('Карта уже в кошельке'))
-            else
-              FilledButton(
-                onPressed: state.saving
-                    ? null
-                    : () => runAction(
-                        context,
-                        () => state.update(
-                          () => state.repository.addCard(business.id),
-                        ),
-                      ),
-                child: const Text('Добавить карту'),
-              ),
+            if (added) const Surface(child: Text('Карта в кошельке')),
           ],
         ),
       );

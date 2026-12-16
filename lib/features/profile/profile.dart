@@ -8,9 +8,18 @@ import '../businesses/catalog.dart';
 import '../wallet/wallet.dart';
 
 class ProfilePage extends StatelessWidget {
-  const ProfilePage(this.state, {super.key, this.demoExit});
+  const ProfilePage(
+    this.state, {
+    super.key,
+    this.demoExit,
+    required this.themeMode,
+    required this.onThemeChanged,
+    this.openBusiness,
+  });
   final WalletState state;
-  final VoidCallback? demoExit;
+  final VoidCallback? demoExit, openBusiness;
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode> onThemeChanged;
   @override
   Widget build(BuildContext context) {
     final profile = state.data!.profile;
@@ -95,7 +104,11 @@ class ProfilePage extends StatelessWidget {
               _row(
                 Icons.settings_outlined,
                 'Настройки приложения',
-                () => _push(context, 'Настройки приложения', _Settings(state)),
+                () => _push(
+                  context,
+                  'Настройки приложения',
+                  _Settings(state, themeMode, onThemeChanged),
+                ),
               ),
             ],
           ),
@@ -126,6 +139,8 @@ class ProfilePage extends StatelessWidget {
             ],
           ),
         ),
+        if (openBusiness != null)
+          _row(Icons.storefront_outlined, 'Кабинет бизнеса', openBusiness!),
         const SizedBox(height: 18),
         OutlinedButton(
           onPressed: demoExit ?? () => runAction(context, state.signOut),
@@ -133,6 +148,40 @@ class ProfilePage extends StatelessWidget {
             state.repository.demo ? 'Выйти из деморежима' : 'Выйти из аккаунта',
           ),
         ),
+        if (!state.repository.demo)
+          TextButton(
+            onPressed: () async {
+              final remove = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Удалить аккаунт?'),
+                  content: const Text(
+                    'Профиль, карты, доступ сотрудника и баллы нельзя будет восстановить. Записи операций сохранятся без телефона и имени. Для удаления нужно войти в течение последних 10 минут.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Отмена'),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Удалить'),
+                    ),
+                  ],
+                ),
+              );
+              if (remove == true && context.mounted) {
+                await runAction(context, () async {
+                  await state.repository.deleteAccount();
+                  await state.signOut();
+                });
+              }
+            },
+            child: Text(
+              'Удалить аккаунт',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
       ],
     );
   }
@@ -179,7 +228,9 @@ class _Document extends StatelessWidget {
 }
 
 class _Settings extends StatelessWidget {
-  const _Settings(this.state);
+  const _Settings(this.state, this.mode, this.onChanged);
+  final ThemeMode mode;
+  final ValueChanged<ThemeMode> onChanged;
   final WalletState state;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -190,6 +241,27 @@ class _Settings extends StatelessWidget {
       return ListView(
         padding: const EdgeInsets.all(Ink.inset),
         children: [
+          Surface(
+            child: DropdownButtonFormField<ThemeMode>(
+              initialValue: mode,
+              decoration: const InputDecoration(labelText: 'Оформление'),
+              items: const [
+                DropdownMenuItem(
+                  value: ThemeMode.system,
+                  child: Text('Как в системе'),
+                ),
+                DropdownMenuItem(
+                  value: ThemeMode.light,
+                  child: Text('Светлое'),
+                ),
+                DropdownMenuItem(value: ThemeMode.dark, child: Text('Тёмное')),
+              ],
+              onChanged: (mode) {
+                if (mode != null) onChanged(mode);
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
           Surface(
             padding: EdgeInsets.zero,
             child: SwitchListTile.adaptive(

@@ -1,3 +1,4 @@
+import { businessColumns } from './business.mjs';
 import { digest, token } from './auth.mjs';
 import { one, requireCondition, rows, transaction } from './db.mjs';
 
@@ -14,8 +15,7 @@ export function wallet(pool) {
       await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
       const profile = await one(db, 'SELECT name,phone,photo,notifications FROM users WHERE id=$1', [user]);
       const businesses = await rows(db, `
-        SELECT b.id,b.name,b.mark,b.category,b.palette,b.description,b.address,b.contact,b.hours,
-          b.cover,b.photos,p.rate,p.minimum,p.expires_days AS "expiresDays"
+        SELECT ${businessColumns}
         FROM businesses b JOIN loyalty_programs p ON p.business_id=b.id
         WHERE b.published OR EXISTS (SELECT 1 FROM loyalty_cards c WHERE c.program_id=p.id AND c.user_id=$1)
         ORDER BY b.name`, [user]);
@@ -64,6 +64,22 @@ export function wallet(pool) {
       await pool.query('INSERT INTO favorites VALUES ($1,$2) ON CONFLICT DO NOTHING', [user, business]);
     },
 
+    removeAccount: (user,session) => transaction(pool, async db => {
+      const account = await one(db, 'SELECT phone,role FROM users WHERE id=$1 FOR UPDATE', [user]);
+      const fresh = await one(db, `SELECT 1 FROM sessions WHERE user_id=$1 AND digest=$2 AND scope='member'
+        AND expires_at>clock_timestamp()+interval '720 hours'-interval '10 minutes' FOR UPDATE`, [user,session]);
+      requireCondition(fresh, 409, 'Для удаления выйдите и войдите заново. Подтвердите удаление в течение 10 минут.');
+      const owner = await one(db, "SELECT 1 FROM business_employees WHERE user_id=$1 AND role='owner'", [user]);
+      requireCondition(account.role==='customer' && !owner,409,'Сначала передайте права владельца или администратора через поддержку.');
+      await db.query('DELETE FROM otp WHERE phone=$1',[account.phone]);
+      await db.query('DELETE FROM sessions WHERE user_id=$1',[user]);
+      await db.query('DELETE FROM business_employees WHERE user_id=$1',[user]);
+      await db.query('DELETE FROM notifications WHERE user_id=$1',[user]);
+      await db.query('DELETE FROM bookings WHERE user_id=$1',[user]);
+      await db.query('DELETE FROM favorites WHERE user_id=$1',[user]);
+      await db.query(`UPDATE users SET phone='deleted:'||id::text,name='',photo='',notifications=false WHERE id=$1`,[user]);
+    }),
+
     async profile(user, { name, photo, notifications }) {
       requireCondition(typeof name === 'string' && name.length <= 100 && typeof photo === 'string'
         && photo.length <= 500 && typeof notifications === 'boolean', 400, 'Проверьте данные профиля.');
@@ -73,7 +89,7 @@ export function wallet(pool) {
         requireCondition(url?.protocol === 'https:' && !url.username && !url.password,
           400, 'Укажите HTTPS-ссылку на фото.');
       }
-      await pool.query('UPDATE users SET name=$2,photo=$3,notifications=$4 WHERE id=$1',
+      await pool.query("UPDATE users SET name=$2,photo=$3,notifications=$4 WHERE id=$1 AND phone LIKE '+7%'",
         [user, name.trim(), photo, notifications]);
     },
 

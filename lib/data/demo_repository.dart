@@ -1,3 +1,5 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import '../domain/models.dart';
 import '../domain/repository.dart';
 
@@ -14,6 +16,8 @@ const demoBusinesses = [
     'Ежедневно 08:00–21:00',
     7,
     100,
+    latitude: 55.6833,
+    longitude: 37.8559,
   ),
   Business(
     'myata',
@@ -27,6 +31,9 @@ const demoBusinesses = [
     'Ежедневно 10:00–20:00',
     5,
     200,
+    discount: 3,
+    latitude: 55.6862,
+    longitude: 37.8513,
   ),
   Business(
     'forma',
@@ -40,6 +47,8 @@ const demoBusinesses = [
     'Ежедневно 07:00–22:00',
     10,
     150,
+    latitude: 55.6803,
+    longitude: 37.8615,
   ),
   Business(
     'polka',
@@ -91,17 +100,27 @@ class DemoRepository implements WalletRepository {
     const LoyaltyCard('demo-forma', 'forma', 180),
   ];
 
+  static const _storage = FlutterSecureStorage();
+  static const _session = 'julebino.demo.signed-in';
+
   @override
   bool get demo => true;
   @override
-  Future<bool> restore() async => true;
+  Future<bool> restore() async => await _storage.read(key: _session) == 'yes';
   @override
-  Future<int> requestCode(String phone) =>
-      throw const WalletException('Для входа подключите сервер.');
+  Future<int> requestCode(String phone, {String channel = 'sms'}) async => 5;
   @override
-  Future<void> signIn(String phone, String code) async {}
+  Future<void> signIn(String phone, String code) async {
+    if (code != '123456') {
+      throw const WalletException('Введите код деморежима 123456.');
+    }
+    await _storage.write(key: _session, value: 'yes');
+  }
+
   @override
-  Future<void> signOut() async {}
+  Future<void> deleteAccount() => signOut();
+  @override
+  Future<void> signOut() => _storage.delete(key: _session);
   @override
   Future<WalletSnapshot> snapshot() async => WalletSnapshot(
     _profile,
@@ -109,13 +128,6 @@ class DemoRepository implements WalletRepository {
     List.of(_cards),
     Set.of(_favorites),
   );
-  @override
-  Future<void> addCard(String id) async {
-    if (!_cards.any((card) => card.businessId == id)) {
-      _cards.add(LoyaltyCard('demo-$id', id, 0));
-    }
-  }
-
   @override
   Future<void> orderCards(List<String> ids) async {
     _cards.sort((a, b) => ids.indexOf(a.id).compareTo(ids.indexOf(b.id)));

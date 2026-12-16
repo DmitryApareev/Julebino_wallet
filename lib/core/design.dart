@@ -1,41 +1,45 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/models.dart';
 import '../app/wallet_state.dart';
 
 abstract final class Ink {
-  static const paper = Color(0xfff6f5ef);
-  static const dark = Color(0xff1b2d26);
-  static const quiet = Color(0xff57675f);
-  static const green = Color(0xff245641);
+  static const paper = Color(0xfff1f4fa);
+  static const dark = Color(0xff2b292a);
+  static const quiet = Color(0xff655f64);
+  static const green = Color(0xff283c60);
   static const line = Color(0xffe4e5dc);
-  static const lime = Color(0xffdceda7);
+  static const lime = Color(0xffdce6fa);
   static const inset = 22.0;
   static const brand = [
-    (Color(0xff19392f), Color(0xff315947), Color(0xffdceda7)),
-    (Color(0xff523950), Color(0xff775370), Color(0xfff7d8e9)),
-    (Color(0xff293c63), Color(0xff465e91), Color(0xffdce6ff)),
-    (Color(0xff56402c), Color(0xff785b3e), Color(0xffffe3b7)),
-    (Color(0xff643e33), Color(0xff8b5548), Color(0xffffdfcf)),
+    (Color(0xff152036), Color(0xff304464), Color(0xffe6dce7)),
+    (Color(0xff203d34), Color(0xff496551), Color(0xffd6ead7)),
+    (Color(0xff343b48), Color(0xff555e6d), Color(0xffdce6ff)),
+    (Color(0xff4b4139), Color(0xff665952), Color(0xffffe3b7)),
+    (Color(0xff4f3e3a), Color(0xff6a5550), Color(0xffffdfcf)),
     (Color(0xff343d36), Color(0xff4c6250), Color(0xffe6edcf)),
   ];
 
-  static ThemeData get theme {
-    final scheme = ColorScheme.fromSeed(seedColor: green, surface: paper);
+  static ThemeData get theme => _theme(Brightness.light);
+  static ThemeData get darkTheme => _theme(Brightness.dark);
+  static ThemeData _theme(Brightness brightness) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: green,
+      brightness: brightness,
+      surface: brightness == Brightness.dark ? const Color(0xff19181b) : paper,
+    );
     return ThemeData(
-      colorScheme: scheme.copyWith(primary: green, onSurface: dark),
-      scaffoldBackgroundColor: paper,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: paper,
-        foregroundColor: dark,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: scheme.surface,
+      appBarTheme: AppBarTheme(
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
         elevation: 0,
         scrolledUnderElevation: 0,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: scheme.surfaceContainerHighest,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide.none,
@@ -63,17 +67,23 @@ class Heading extends StatelessWidget {
     children: [
       Text(
         title,
-        style: const TextStyle(
+        style: TextStyle(
           fontWeight: FontWeight.w800,
           fontSize: 35,
           letterSpacing: -1.6,
           height: 1.1,
-          color: Ink.dark,
+          color: Theme.of(context).colorScheme.onSurface,
         ),
       ),
       if (subtitle != null) ...[
         const SizedBox(height: 9),
-        Text(subtitle!, style: const TextStyle(color: Ink.quiet, fontSize: 15)),
+        Text(
+          subtitle!,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 15,
+          ),
+        ),
       ],
     ],
   );
@@ -148,6 +158,7 @@ class PassArt extends StatelessWidget {
   Widget build(BuildContext context) {
     final (base, middle, accent) =
         Ink.brand[business.palette % Ink.brand.length];
+    final strip = const {'dvor': -1.0, 'myata': 0.0, 'forma': 1.0}[business.id];
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(27),
@@ -173,7 +184,63 @@ class PassArt extends StatelessWidget {
           ),
           child: CustomPaint(
             painter: _ContourPainter(accent, business.palette),
-            child: child,
+            child: (business.cover == null && strip == null) || decorative
+                ? child
+                : Stack(
+                    fit: StackFit.passthrough,
+                    children: [
+                      Positioned.fill(
+                        child: strip != null
+                            ? FittedBox(
+                                fit: BoxFit.cover,
+                                alignment: const Alignment(.76, 0),
+                                clipBehavior: Clip.hardEdge,
+                                child: SizedBox(
+                                  width: 1536,
+                                  height: 336,
+                                  child: ClipRect(
+                                    child: OverflowBox(
+                                      alignment: Alignment(0, strip),
+                                      minHeight: 1024,
+                                      maxHeight: 1024,
+                                      child: Image.asset(
+                                        'assets/demo.png',
+                                        excludeFromSemantics: true,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : Image.network(
+                                business.cover!,
+                                cacheWidth: 1080,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox.shrink(),
+                              ),
+                      ),
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                base,
+                                base.withValues(alpha: .9),
+                                base.withValues(alpha: .20),
+                              ],
+                              stops: const [0, .28, 1],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _ContourPainter(accent, business.palette),
+                        ),
+                      ),
+                      child,
+                    ],
+                  ),
           ),
         ),
       ),
@@ -191,25 +258,20 @@ class _ContourPainter extends CustomPainter {
       ..color = color.withValues(alpha: .21)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1;
-    final center = Offset(
-      size.width * .91,
-      size.height * (.60 + (variant % 3) * .09),
-    );
-    for (var line = 0; line < 11; line++) {
-      final path = Path();
-      final radius = size.shortestSide * (.23 + line * .065);
-      for (var point = 0; point <= 96; point++) {
-        final angle = point * math.pi / 48;
-        final wave =
-            radius *
-            (1 +
-                .14 * math.sin(3 * angle + variant) +
-                .08 * math.cos(5 * angle));
-        final x = center.dx + math.cos(angle) * wave * 1.1;
-        final y = center.dy + math.sin(angle) * wave;
-        point == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
-      }
-      canvas.drawPath(path..close(), paint);
+    for (var i = 0; i < 14; i++) {
+      final t = i / 13;
+      final w = size.width, h = size.height;
+      final path = Path()
+        ..moveTo(0, h * (.45 + t * .28))
+        ..cubicTo(
+          w * .44,
+          h * (.2 + t * .8),
+          w * .52,
+          h * (1.08 - t * .86),
+          w,
+          h * (.18 + t * .13),
+        );
+      canvas.drawPath(path, paint);
     }
   }
 
@@ -228,10 +290,10 @@ class Surface extends StatelessWidget {
   final EdgeInsets padding;
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.white,
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(20),
-      side: const BorderSide(color: Ink.line),
+      side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     clipBehavior: Clip.antiAlias,
     child: Padding(padding: padding, child: child),
